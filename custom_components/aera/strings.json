@@ -1,0 +1,112 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to Aera",
+        "description": "Choose how you sign in to your Aera account.",
+        "menu_options": {
+          "email_password": "Email & Password",
+          "apple_auth": "Sign in with Apple",
+          "google_auth": "Sign in with Google",
+          "refresh_token": "Ayla Refresh Token (Advanced)"
+        }
+      },
+      "email_password": {
+        "title": "Aera Email & Password",
+        "description": "Enter the email and password for your Aera account.",
+        "data": {
+          "email": "Email",
+          "password": "Password"
+        }
+      },
+      "apple_auth": {
+        "title": "Sign in with Apple",
+        "description": "1. Open [Sign in with Apple]({auth_url}) in your browser.\n2. Complete Apple sign-in.\n3. Copy the full callback URL from your browser's address bar (or the `code` value) and paste it below.",
+        "data": {
+          "auth_response": "Callback URL or code"
+        }
+      },
+      "google_auth": {
+        "title": "Sign in with Google",
+        "description": "1. Open [Sign in with Google]({auth_url}) in your browser.\n2. After signing in, your browser will redirect to a `localhost:9000` URL (it will fail to load—that is expected).\n3. Copy the full URL from your browser's address bar and paste it below.\n\nIf Google blocks the browser redirect, tap \"Forgot Password\" in the Aera app on your Google email to set a password and use **Email & Password** instead.",
+        "data": {
+          "auth_response": "Redirect URL or code"
+        }
+      },
+      "refresh_token": {
+        "title": "Ayla Refresh Token",
+        "description": "Paste your Ayla refresh token if you already extracted one.",
+        "data": {
+          "refresh_token": "Refresh token"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Unable to reach the Ayla cloud API.",
+      "invalid_auth": "Authentication failed. Check your credentials or code.",
+      "invalid_callback": "Could not find a valid authorization code in the pasted URL or response.",
+      "unknown": "Unexpected error occurred."
+    },
+    "abort": {
+      "already_configured": "This Aera account is already configured.",
+      "reauth_successful": "Reauthentication was successful.",
+      "wrong_account": "The authenticated account does not match the existing configuration."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Aera Options",
+        "data": {
+          "scan_interval": "Polling interval (seconds)"
+        }
+      }
+    }
+  },
+  "entity": {
+    "fan": {
+      "diffuser": {
+        "name": "Diffuser"
+      }
+    },
+    "select": {
+      "timed_session": {
+        "name": "Timed session",
+        "state": {
+          "off": "Off",
+          "2_hours": "2 Hours",
+          "4_hours": "4 Hours",
+          "8_hours": "8 Hours"
+        }
+      }
+    },
+    "sensor": {
+      "fragrance": {
+        "name": "Fragrance"
+      },
+      "fragrance_remaining": {
+        "name": "Fragrance remaining"
+      },
+      "session_time_left": {
+        "name": "Session time remaining"
+      },
+      "error_condition": {
+        "name": "Error condition"
+      },
+      "pump_life_time": {
+        "name": "Pump life time"
+      }
+    },
+    "binary_sensor": {
+      "cartridge_present": {
+        "name": "Cartridge present"
+      },
+      "session_active": {
+        "name": "Session active"
+      },
+      "schedule_interrupted": {
+        "name": "Schedule interrupted"
+      }
+    }
+  }
+}

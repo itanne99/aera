@@ -1,0 +1,48 @@
+{
+  "entity": {
+    "fan": {
+      "diffuser": {
+        "default": "mdi:scent",
+        "state": {
+          "off": "mdi:scent-off"
+        }
+      }
+    },
+    "select": {
+      "timed_session": {
+        "default": "mdi:timer-outline"
+      }
+    },
+    "sensor": {
+      "fragrance": {
+        "default": "mdi:bottle-tonic-outline"
+      },
+      "fragrance_remaining": {
+        "default": "mdi:cup-water"
+      },
+      "session_time_left": {
+        "default": "mdi:timer-sand"
+      },
+      "error_condition": {
+        "default": "mdi:alert-circle-outline"
+      },
+      "pump_life_time": {
+        "default": "mdi:pump"
+      }
+    },
+    "binary_sensor": {
+      "cartridge_present": {
+        "default": "mdi:bottle-tonic",
+        "state": {
+          "off": "mdi:bottle-tonic-outline"
+        }
+      },
+      "session_active": {
+        "default": "mdi:timer-play-outline"
+      },
+      "schedule_interrupted": {
+        "default": "mdi:calendar-alert"
+      }
+    }
+  }
+}
