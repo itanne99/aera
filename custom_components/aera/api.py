@@ -32,6 +32,7 @@ from .const import (
     MODEL_DISPLAY_NAMES,
     PROP_CARTRIDGE_PRESENT,
     PROP_CARTRIDGE_USAGE,
+    PROP_DEVICE_FW_VERSION,
     PROP_ERROR_CONDITION,
     PROP_FRAGRANCE_NAME,
     PROP_INTENSITY_STATE,
@@ -43,6 +44,8 @@ from .const import (
     PROVIDER_APPLE,
     PROVIDER_GOOGLE,
     REGION_US,
+    ROOM_METADATA_CACHE_TTL,
+    ROOM_METADATA_ERROR_RETRY_TTL,
     SESSION_CAPABLE_MODELS,
     WRITE_PROP_INTENSITY_MANUAL,
     WRITE_PROP_POWER_STATE,
@@ -53,6 +56,7 @@ _LOGGER = logging.getLogger(__name__)
 
 _REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=20)
 _TOKEN_REFRESH_BUFFER_SECONDS = 60
+_TRANSIENT_HTTP_STATUSES = frozenset({429, 500, 502, 503, 504})
 
 
 class AeraApiError(Exception):
@@ -292,6 +296,8 @@ class AeraDeviceState:
     @property
     def fragrance_remaining(self) -> int | None:
         """Return remaining fragrance percentage (100 - cartridge_usage) when valid."""
+        if self.cartridge_present is False:
+            return None
         usage = self.cartridge_usage
         if usage is None or usage < 0 or usage > 100:
             return None
@@ -359,6 +365,7 @@ class AeraApiClient:
         refresh_token: str | None = None,
         expires_at: float = 0.0,
         on_token_update: TokenCallback | None = None,
+        retry_delays: tuple[float, ...] = (1.0, 2.0),
     ) -> None:
         """Initialize the Aera API client."""
         self._session = session
@@ -377,7 +384,10 @@ class AeraApiClient:
         self._refresh_token = refresh_token or ""
         self._expires_at = float(expires_at or 0.0)
         self._on_token_update = on_token_update
+        self._retry_delays = retry_delays
         self._auth_lock = asyncio.Lock()
+        self._room_cache: dict[str, str] = {}
+        self._room_cache_expires_at: float = 0.0
 
     @property
     def tokens(self) -> AeraTokens:
@@ -438,24 +448,50 @@ class AeraApiClient:
         if json_body is not None:
             req_headers.setdefault("Content-Type", "application/json")
 
-        try:
-            async with self._session.request(
-                method,
-                url,
-                headers=req_headers,
-                json=json_body,
-                timeout=_REQUEST_TIMEOUT,
-            ) as resp:
-                text = await resp.text()
-                parsed: Any = None
-                if text:
-                    try:
-                        parsed = json.loads(text)
-                    except json.JSONDecodeError:
-                        parsed = text
-                return resp.status, parsed
-        except (aiohttp.ClientError, TimeoutError) as err:
-            raise AeraConnectionError(f"Network error calling {url}: {err}") from err
+        attempts = len(self._retry_delays) + 1
+        for attempt in range(attempts):
+            try:
+                async with self._session.request(
+                    method,
+                    url,
+                    headers=req_headers,
+                    json=json_body,
+                    timeout=_REQUEST_TIMEOUT,
+                ) as resp:
+                    text = await resp.text()
+                    parsed: Any = None
+                    if text:
+                        try:
+                            parsed = json.loads(text)
+                        except json.JSONDecodeError:
+                            parsed = text
+                    if (
+                        resp.status in _TRANSIENT_HTTP_STATUSES
+                        and attempt < len(self._retry_delays)
+                    ):
+                        delay = self._retry_delays[attempt]
+                        _LOGGER.debug(
+                            "Transient HTTP %s from %s; retrying in %.1fs",
+                            resp.status,
+                            url,
+                            delay,
+                        )
+                        await asyncio.sleep(delay)
+                        continue
+                    return resp.status, parsed
+            except (aiohttp.ClientError, TimeoutError) as err:
+                if attempt < len(self._retry_delays):
+                    delay = self._retry_delays[attempt]
+                    _LOGGER.debug(
+                        "Network error calling %s (%s); retrying in %.1fs",
+                        url,
+                        err,
+                        delay,
+                    )
+                    await asyncio.sleep(delay)
+                    continue
+                raise AeraConnectionError(f"Network error calling {url}: {err}") from err
+        raise AeraConnectionError(f"Network error calling {url}")
 
     @staticmethod
     def _extract_error_message(payload: Any, fallback: str) -> str:
@@ -699,9 +735,12 @@ class AeraApiClient:
             return payload
         return {}
 
-    async def async_get_room_metadata(self) -> dict[str, str]:
-        """Best-effort lookup of room names stored in Ayla user datums."""
-        rooms: dict[str, str] = {}
+    async def async_get_room_metadata(self, *, force: bool = False) -> dict[str, str]:
+        """Best-effort cached lookup of room names stored in Ayla user datums."""
+        now = time.monotonic()
+        if not force and now < self._room_cache_expires_at:
+            return dict(self._room_cache)
+
         try:
             payload = await self._async_authed_request(
                 "GET", f"{self._user_url}/users/data.json"
@@ -710,30 +749,39 @@ class AeraApiClient:
             raise
         except AeraApiError as err:
             _LOGGER.debug("Skipping optional user datum metadata lookup: %s", err)
-            return rooms
+            self._room_cache_expires_at = now + ROOM_METADATA_ERROR_RETRY_TTL
+            return dict(self._room_cache)
 
-        if not isinstance(payload, list):
-            return rooms
+        rooms: dict[str, str] = {}
+        if isinstance(payload, list):
+            for entry in payload:
+                datum = (
+                    entry.get("datum")
+                    if isinstance(entry, dict) and "datum" in entry
+                    else entry
+                )
+                if not isinstance(datum, dict):
+                    continue
+                raw_val = datum.get("value")
+                if isinstance(raw_val, str):
+                    try:
+                        raw_val = json.loads(raw_val)
+                    except json.JSONDecodeError:
+                        continue
+                items = raw_val if isinstance(raw_val, list) else [raw_val]
+                for item in items:
+                    if not isinstance(item, dict):
+                        continue
+                    dsn = str(item.get("dsn") or "").strip()
+                    room = str(
+                        item.get("roomName") or item.get("room_name") or ""
+                    ).strip()
+                    if dsn and room and room.lower() != "unknown room":
+                        rooms[dsn] = room
 
-        for entry in payload:
-            datum = entry.get("datum") if isinstance(entry, dict) and "datum" in entry else entry
-            if not isinstance(datum, dict):
-                continue
-            raw_val = datum.get("value")
-            if isinstance(raw_val, str):
-                try:
-                    raw_val = json.loads(raw_val)
-                except json.JSONDecodeError:
-                    continue
-            items = raw_val if isinstance(raw_val, list) else [raw_val]
-            for item in items:
-                if not isinstance(item, dict):
-                    continue
-                dsn = str(item.get("dsn") or "").strip()
-                room = str(item.get("roomName") or item.get("room_name") or "").strip()
-                if dsn and room and room.lower() != "unknown room":
-                    rooms[dsn] = room
-        return rooms
+        self._room_cache = rooms
+        self._room_cache_expires_at = time.monotonic() + ROOM_METADATA_CACHE_TTL
+        return dict(rooms)
 
     async def async_get_devices(self) -> list[dict[str, Any]]:
         """Fetch all Ayla devices registered to the account."""
@@ -798,13 +846,20 @@ class AeraApiClient:
                 oem_model.lower(), oem_model or "Aera Diffuser"
             )
             product_name = str(dev.get("product_name") or "").strip()
+            friendly_product = (
+                product_name
+                if product_name and product_name.casefold() != dsn.casefold()
+                else ""
+            )
             room_name = room_map.get(dsn)
-            name = product_name or room_name or f"{model_display} ({dsn[-4:]})"
+            name = friendly_product or room_name or f"{model_display} ({dsn[-4:]})"
 
             conn_status = str(dev.get("connection_status") or "").strip().lower()
             online = conn_status == "online"
 
-            sw_version = dev.get("sw_version")
+            fw_prop = properties.get(PROP_DEVICE_FW_VERSION)
+            fw_clean = str(fw_prop).strip() if fw_prop is not None else ""
+            sw_version = fw_clean or dev.get("sw_version")
             lan_ip = dev.get("lan_ip")
             mac = dev.get("mac")
 

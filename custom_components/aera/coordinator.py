@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 import logging
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import (
@@ -19,6 +20,7 @@ from .api import (
     AeraTokens,
 )
 from .const import (
+    COMMAND_REFRESH_DELAY,
     CONF_ACCESS_TOKEN,
     CONF_REFRESH_TOKEN,
     CONF_SCAN_INTERVAL,
@@ -54,7 +56,28 @@ class AeraCoordinator(DataUpdateCoordinator[AeraState]):
             name=f"{DOMAIN}_coordinator",
             update_interval=timedelta(seconds=scan_interval),
         )
+        self.scan_interval = scan_interval
         self.client = client
+        self._pending_refresh_unsub: CALLBACK_TYPE | None = None
+
+    @callback
+    def async_cancel_pending_refresh(self) -> None:
+        """Cancel any pending post-command refresh timer."""
+        if self._pending_refresh_unsub is not None:
+            self._pending_refresh_unsub()
+            self._pending_refresh_unsub = None
+
+    @callback
+    def async_schedule_refresh(self, delay: float = COMMAND_REFRESH_DELAY) -> None:
+        """Schedule a debounced refresh after sending a device command."""
+        self.async_cancel_pending_refresh()
+
+        @callback
+        def _do_refresh(_now: datetime) -> None:
+            self._pending_refresh_unsub = None
+            self.hass.async_create_task(self.async_request_refresh())
+
+        self._pending_refresh_unsub = async_call_later(self.hass, delay, _do_refresh)
 
     async def async_persist_tokens(self, tokens: AeraTokens) -> None:
         """Persist rotated access/refresh tokens to the config entry."""

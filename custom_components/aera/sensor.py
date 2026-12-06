@@ -13,7 +13,7 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfTime
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .api import AeraDeviceState
@@ -62,6 +62,7 @@ SENSOR_DESCRIPTIONS: tuple[AeraSensorEntityDescription, ...] = (
         translation_key="error_condition",
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=lambda dev: dev.error_condition,
+        supported_fn=lambda dev: dev.error_condition is not None,
     ),
     AeraSensorEntityDescription(
         key="pump_life_time",
@@ -69,6 +70,7 @@ SENSOR_DESCRIPTIONS: tuple[AeraSensorEntityDescription, ...] = (
         state_class=SensorStateClass.TOTAL_INCREASING,
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=lambda dev: dev.pump_life_time,
+        supported_fn=lambda dev: dev.pump_life_time is not None,
     ),
 )
 
@@ -80,12 +82,22 @@ async def async_setup_entry(
 ) -> None:
     """Set up Aera sensor entities."""
     coordinator = entry.runtime_data
-    async_add_entities(
-        AeraSensorEntity(coordinator, dsn, description)
-        for dsn, dev in coordinator.data.devices.items()
-        for description in SENSOR_DESCRIPTIONS
-        if description.supported_fn(dev)
-    )
+    known_keys: set[tuple[str, str]] = set()
+
+    @callback
+    def _async_add_new_entities() -> None:
+        new_entities: list[AeraSensorEntity] = []
+        for dsn, dev in coordinator.data.devices.items():
+            for description in SENSOR_DESCRIPTIONS:
+                key = (dsn, description.key)
+                if key not in known_keys and description.supported_fn(dev):
+                    known_keys.add(key)
+                    new_entities.append(AeraSensorEntity(coordinator, dsn, description))
+        if new_entities:
+            async_add_entities(new_entities)
+
+    _async_add_new_entities()
+    entry.async_on_unload(coordinator.async_add_listener(_async_add_new_entities))
 
 
 class AeraSensorEntity(AeraDeviceEntity, SensorEntity):

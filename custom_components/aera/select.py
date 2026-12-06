@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from homeassistant.components.select import SelectEntity
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import (
@@ -26,11 +26,22 @@ async def async_setup_entry(
 ) -> None:
     """Set up timed session selectors for session-capable Aera models."""
     coordinator = entry.runtime_data
-    async_add_entities(
-        AeraSessionSelect(coordinator, dsn)
-        for dsn, dev in coordinator.data.devices.items()
-        if dev.has_session_feature
-    )
+    known_dsns: set[str] = set()
+
+    @callback
+    def _async_add_new_entities() -> None:
+        new_dsns = [
+            dsn
+            for dsn, dev in coordinator.data.devices.items()
+            if dev.has_session_feature and dsn not in known_dsns
+        ]
+        if not new_dsns:
+            return
+        known_dsns.update(new_dsns)
+        async_add_entities(AeraSessionSelect(coordinator, dsn) for dsn in new_dsns)
+
+    _async_add_new_entities()
+    entry.async_on_unload(coordinator.async_add_listener(_async_add_new_entities))
 
 
 class AeraSessionSelect(AeraDeviceEntity, SelectEntity):
@@ -77,4 +88,4 @@ class AeraSessionSelect(AeraDeviceEntity, SelectEntity):
             self.device.properties[PROP_SESSION_STATE] = 1 if minutes > 0 else 0
             self.device.properties[PROP_SESSION_TIME_LEFT] = minutes
         self.async_write_ha_state()
-        await self.coordinator.async_request_refresh()
+        self.coordinator.async_schedule_refresh()

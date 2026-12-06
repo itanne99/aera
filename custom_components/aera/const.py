@@ -53,6 +53,11 @@ DEFAULT_SCAN_INTERVAL = 60
 MIN_SCAN_INTERVAL = 15
 MAX_SCAN_INTERVAL = 3600
 
+ROOM_METADATA_CACHE_TTL = 3600
+ROOM_METADATA_ERROR_RETRY_TTL = 300
+COMMAND_REFRESH_DELAY = 2.5
+DEVICE_METADATA_DATUM_KEY = "device_data_table"
+
 # Ayla properties read from device
 PROP_POWER_STATE = "power_state"
 PROP_INTENSITY_STATE = "intensity_state"
@@ -65,6 +70,7 @@ PROP_SESSION_STATE = "session_state"
 PROP_SESSION_TIME_LEFT = "session_time_left"
 PROP_PUMP_LIFE_TIME = "pump_life_time"
 PROP_PUMP_LIFE_TIME_QR_SCANNED = "pump_life_time_qr_scanned"
+PROP_DEVICE_FW_VERSION = "device_fw_version"
 
 # Ayla properties written to device
 WRITE_PROP_POWER_STATE = "set_power_state"

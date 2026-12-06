@@ -6,7 +6,7 @@ import math
 from typing import Any
 
 from homeassistant.components.fan import FanEntity, FanEntityFeature
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util.percentage import (
     percentage_to_ranged_value,
@@ -25,9 +25,18 @@ async def async_setup_entry(
 ) -> None:
     """Set up Aera fan entities."""
     coordinator = entry.runtime_data
-    async_add_entities(
-        AeraDiffuserFan(coordinator, dsn) for dsn in coordinator.data.devices
-    )
+    known_dsns: set[str] = set()
+
+    @callback
+    def _async_add_new_entities() -> None:
+        new_dsns = [dsn for dsn in coordinator.data.devices if dsn not in known_dsns]
+        if not new_dsns:
+            return
+        known_dsns.update(new_dsns)
+        async_add_entities(AeraDiffuserFan(coordinator, dsn) for dsn in new_dsns)
+
+    _async_add_new_entities()
+    entry.async_on_unload(coordinator.async_add_listener(_async_add_new_entities))
 
 
 class AeraDiffuserFan(AeraDeviceEntity, FanEntity):
@@ -111,7 +120,7 @@ class AeraDiffuserFan(AeraDeviceEntity, FanEntity):
                 dev.properties[PROP_INTENSITY_STATE] = level
 
         self.async_write_ha_state()
-        await self.coordinator.async_request_refresh()
+        self.coordinator.async_schedule_refresh()
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Turn the diffuser off."""
@@ -119,7 +128,7 @@ class AeraDiffuserFan(AeraDeviceEntity, FanEntity):
         if self.device is not None:
             self.device.properties[PROP_POWER_STATE] = 0
         self.async_write_ha_state()
-        await self.coordinator.async_request_refresh()
+        self.coordinator.async_schedule_refresh()
 
     async def async_set_percentage(self, percentage: int) -> None:
         """Set the scent intensity percentage (0 turns the diffuser off)."""
@@ -140,4 +149,4 @@ class AeraDiffuserFan(AeraDeviceEntity, FanEntity):
             dev.properties[PROP_INTENSITY_STATE] = level
 
         self.async_write_ha_state()
-        await self.coordinator.async_request_refresh()
+        self.coordinator.async_schedule_refresh()

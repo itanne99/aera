@@ -28,6 +28,8 @@ class AeraDeviceEntity(CoordinatorEntity[AeraCoordinator]):
             connections=connections,
             manufacturer=MANUFACTURER,
             model=dev.model_display if dev else "Aera Diffuser",
+            model_id=dev.oem_model or None if dev else None,
+            serial_number=dsn,
             name=dev.name if dev else f"Aera {dsn}",
             sw_version=dev.sw_version if dev else None,
             suggested_area=dev.room_name if dev else None,

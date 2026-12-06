@@ -11,7 +11,7 @@ from homeassistant.components.binary_sensor import (
     BinarySensorEntityDescription,
 )
 from homeassistant.const import EntityCategory
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .api import AeraDeviceState
@@ -45,6 +45,7 @@ BINARY_SENSOR_DESCRIPTIONS: tuple[AeraBinarySensorEntityDescription, ...] = (
         translation_key="schedule_interrupted",
         entity_category=EntityCategory.DIAGNOSTIC,
         is_on_fn=lambda dev: dev.interrupt_schedule,
+        supported_fn=lambda dev: dev.interrupt_schedule is not None,
     ),
 )
 
@@ -56,12 +57,24 @@ async def async_setup_entry(
 ) -> None:
     """Set up Aera binary sensor entities."""
     coordinator = entry.runtime_data
-    async_add_entities(
-        AeraBinarySensorEntity(coordinator, dsn, description)
-        for dsn, dev in coordinator.data.devices.items()
-        for description in BINARY_SENSOR_DESCRIPTIONS
-        if description.supported_fn(dev)
-    )
+    known_keys: set[tuple[str, str]] = set()
+
+    @callback
+    def _async_add_new_entities() -> None:
+        new_entities: list[AeraBinarySensorEntity] = []
+        for dsn, dev in coordinator.data.devices.items():
+            for description in BINARY_SENSOR_DESCRIPTIONS:
+                key = (dsn, description.key)
+                if key not in known_keys and description.supported_fn(dev):
+                    known_keys.add(key)
+                    new_entities.append(
+                        AeraBinarySensorEntity(coordinator, dsn, description)
+                    )
+        if new_entities:
+            async_add_entities(new_entities)
+
+    _async_add_new_entities()
+    entry.async_on_unload(coordinator.async_add_listener(_async_add_new_entities))
 
 
 class AeraBinarySensorEntity(AeraDeviceEntity, BinarySensorEntity):
