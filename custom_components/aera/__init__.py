@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from homeassistant.const import CONF_EMAIL, CONF_PASSWORD, Platform
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import aiohttp_client
+from homeassistant.helpers import aiohttp_client, entity_registry as er
 
 from .api import AeraApiClient
 from .const import (
@@ -30,6 +30,30 @@ PLATFORMS: list[Platform] = [
 ]
 
 
+def _async_cleanup_stale_entities(
+    hass: HomeAssistant,
+    entry: AeraConfigEntry,
+    coordinator: AeraCoordinator,
+) -> None:
+    """Remove orphaned optional diagnostic entities not supported by current devices."""
+    stale_unique_ids: set[str] = set()
+    for dsn, dev in coordinator.data.devices.items():
+        if dev.error_condition is None:
+            stale_unique_ids.add(f"{dsn}_error_condition")
+        if dev.pump_life_time is None:
+            stale_unique_ids.add(f"{dsn}_pump_life_time")
+        if dev.interrupt_schedule is None:
+            stale_unique_ids.add(f"{dsn}_schedule_interrupted")
+
+    if not stale_unique_ids:
+        return
+
+    ent_reg = er.async_get(hass)
+    for ent_entry in er.async_entries_for_config_entry(ent_reg, entry.entry_id):
+        if ent_entry.unique_id in stale_unique_ids:
+            ent_reg.async_remove(ent_entry.entity_id)
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: AeraConfigEntry) -> bool:
     """Set up Aera from a config entry."""
     session = aiohttp_client.async_get_clientsession(hass)
@@ -48,6 +72,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: AeraConfigEntry) -> bool
     client.set_token_update_callback(coordinator.async_persist_tokens)
 
     await coordinator.async_config_entry_first_refresh()
+    _async_cleanup_stale_entities(hass, entry, coordinator)
 
     entry.runtime_data = coordinator
     entry.async_on_unload(coordinator.async_cancel_pending_refresh)

@@ -318,19 +318,17 @@ class TestAeraApiAndModels(unittest.IsolatedAsyncioTestCase):
                 {"property": {"name": "session_time_left", "value": 0}},
             ],
         }
-        datums_payload = [
-            {
-                "datum": {
-                    "key": "DEVICE_METADATA_KEY",
-                    "value": json.dumps([{"dsn": "AC000W0002", "roomName": "Bedroom"}]),
-                }
+        datums_payload = {
+            "datum": {
+                "key": "device_data_table",
+                "value": json.dumps([{"dsn": "AC000W0002", "roomName": "Bedroom"}]),
             }
-        ]
+        }
 
         def responder(method, url, **kwargs):
             if url.endswith("/apiv1/devices.json"):
                 return _FakeResponse(200, devices_payload)
-            if url.endswith("/users/data.json"):
+            if url.endswith("/api/v1/users/data/device_data_table.json"):
                 return _FakeResponse(200, datums_payload)
             for dsn, props in props_by_dsn.items():
                 if url.endswith(f"/apiv1/dsns/{dsn}/properties.json"):
@@ -456,7 +454,7 @@ class TestAeraApiAndModels(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(parsed["manifest.json"]["domain"], "aera")
         self.assertEqual(parsed["manifest.json"]["requirements"], [])
-        self.assertEqual(parsed["manifest.json"]["version"], "0.2.0")
+        self.assertEqual(parsed["manifest.json"]["version"], "0.2.1")
         self.assertEqual(
             json.loads((PKG_DIR / "strings.json").read_text(encoding="utf-8")),
             json.loads((PKG_DIR / "translations" / "en.json").read_text(encoding="utf-8")),
@@ -486,20 +484,18 @@ class TestAeraApiAndModels(unittest.IsolatedAsyncioTestCase):
                         }
                     ],
                 )
-            if url.endswith("/users/data.json"):
+            if url.endswith("/api/v1/users/data/device_data_table.json"):
                 counts["data"] += 1
                 return _FakeResponse(
                     200,
-                    [
-                        {
-                            "datum": {
-                                "key": "device_data_table",
-                                "value": json.dumps(
-                                    [{"dsn": "AC000W028882070", "roomName": "Office"}]
-                                ),
-                            }
+                    {
+                        "datum": {
+                            "key": "device_data_table",
+                            "value": json.dumps(
+                                [{"dsn": "AC000W028882070", "roomName": "Office"}]
+                            ),
                         }
-                    ],
+                    },
                 )
             if url.endswith("/apiv1/dsns/AC000W028882070/properties.json"):
                 counts["props"] += 1
@@ -534,6 +530,43 @@ class TestAeraApiAndModels(unittest.IsolatedAsyncioTestCase):
         await client.async_fetch_state()
         self.assertEqual(counts["data"], 1)
         self.assertEqual(counts["props"], 2)
+
+    async def test_room_metadata_404_is_cached_without_error(self) -> None:
+        counts = {"data": 0}
+
+        def responder(method, url, **kwargs):
+            if url.endswith("/apiv1/devices.json"):
+                return _FakeResponse(
+                    200,
+                    [
+                        {
+                            "device": {
+                                "dsn": "AC000W028882070",
+                                "oem_model": "aera31",
+                                "product_name": "AC000W028882070",
+                                "connection_status": "Online",
+                            }
+                        }
+                    ],
+                )
+            if url.endswith("/api/v1/users/data/device_data_table.json"):
+                counts["data"] += 1
+                return _FakeResponse(404, {"error": "Not found"})
+            if url.endswith("/apiv1/dsns/AC000W028882070/properties.json"):
+                return _FakeResponse(200, [])
+            raise AssertionError(f"Unexpected call {method} {url}")
+
+        session = _FakeSession(responder)
+        client = api.AeraApiClient(
+            session,
+            access_token="valid",
+            expires_at=time.time() + 3600,
+        )
+
+        state1 = await client.async_fetch_state()
+        self.assertEqual(state1.devices["AC000W028882070"].name, "Aera 3.1 (2070)")
+        await client.async_fetch_state()
+        self.assertEqual(counts["data"], 1)
 
     def test_brand_assets(self) -> None:
         brand_dir = PKG_DIR / "brand"

@@ -24,6 +24,7 @@ from .const import (
     AYLA_USER_URLS,
     DEFAULT_AYLA_APP_ID,
     DEFAULT_AYLA_APP_SECRET,
+    DEVICE_METADATA_DATUM_KEY,
     GOOGLE_AUTH_URL,
     GOOGLE_OAUTH_CLIENT_ID,
     GOOGLE_OAUTH_REDIRECT_URI,
@@ -697,6 +698,7 @@ class AeraApiClient:
         *,
         json_body: Any = None,
         retry_on_401: bool = True,
+        allow_404: bool = False,
     ) -> Any:
         await self._ensure_access_token()
 
@@ -716,6 +718,8 @@ class AeraApiClient:
                 json_body=json_body,
             )
 
+        if status == 404 and allow_404:
+            return None
         if status in (401, 403):
             raise AeraAuthError(
                 self._extract_error_message(payload, f"Unauthorized ({status})")
@@ -743,7 +747,9 @@ class AeraApiClient:
 
         try:
             payload = await self._async_authed_request(
-                "GET", f"{self._user_url}/users/data.json"
+                "GET",
+                f"{self._user_url}/api/v1/users/data/{DEVICE_METADATA_DATUM_KEY}.json",
+                allow_404=True,
             )
         except AeraAuthError:
             raise
@@ -753,31 +759,31 @@ class AeraApiClient:
             return dict(self._room_cache)
 
         rooms: dict[str, str] = {}
-        if isinstance(payload, list):
-            for entry in payload:
-                datum = (
-                    entry.get("datum")
-                    if isinstance(entry, dict) and "datum" in entry
-                    else entry
-                )
-                if not isinstance(datum, dict):
+        entries = payload if isinstance(payload, list) else ([payload] if isinstance(payload, dict) else [])
+        for entry in entries:
+            datum = (
+                entry.get("datum")
+                if isinstance(entry, dict) and "datum" in entry
+                else entry
+            )
+            if not isinstance(datum, dict):
+                continue
+            raw_val = datum.get("value")
+            if isinstance(raw_val, str):
+                try:
+                    raw_val = json.loads(raw_val)
+                except json.JSONDecodeError:
                     continue
-                raw_val = datum.get("value")
-                if isinstance(raw_val, str):
-                    try:
-                        raw_val = json.loads(raw_val)
-                    except json.JSONDecodeError:
-                        continue
-                items = raw_val if isinstance(raw_val, list) else [raw_val]
-                for item in items:
-                    if not isinstance(item, dict):
-                        continue
-                    dsn = str(item.get("dsn") or "").strip()
-                    room = str(
-                        item.get("roomName") or item.get("room_name") or ""
-                    ).strip()
-                    if dsn and room and room.lower() != "unknown room":
-                        rooms[dsn] = room
+            items = raw_val if isinstance(raw_val, list) else [raw_val]
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                dsn = str(item.get("dsn") or "").strip()
+                room = str(
+                    item.get("roomName") or item.get("room_name") or ""
+                ).strip()
+                if dsn and room and room.lower() != "unknown room":
+                    rooms[dsn] = room
 
         self._room_cache = rooms
         self._room_cache_expires_at = time.monotonic() + ROOM_METADATA_CACHE_TTL
