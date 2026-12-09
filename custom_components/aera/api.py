@@ -55,7 +55,7 @@ from .const import (
 
 _LOGGER = logging.getLogger(__name__)
 
-_REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=20)
+_REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=10)
 _TOKEN_REFRESH_BUFFER_SECONDS = 60
 _TRANSIENT_HTTP_STATUSES = frozenset({429, 500, 502, 503, 504})
 
@@ -481,17 +481,20 @@ class AeraApiClient:
                         continue
                     return resp.status, parsed
             except (aiohttp.ClientError, TimeoutError) as err:
+                detail = str(err) or type(err).__name__
                 if attempt < len(self._retry_delays):
                     delay = self._retry_delays[attempt]
                     _LOGGER.debug(
                         "Network error calling %s (%s); retrying in %.1fs",
                         url,
-                        err,
+                        detail,
                         delay,
                     )
                     await asyncio.sleep(delay)
                     continue
-                raise AeraConnectionError(f"Network error calling {url}: {err}") from err
+                raise AeraConnectionError(
+                    f"Network error calling {url}: {detail}"
+                ) from err
         raise AeraConnectionError(f"Network error calling {url}")
 
     @staticmethod
@@ -836,11 +839,16 @@ class AeraApiClient:
             return_exceptions=True,
         )
 
+        if prop_results:
+            for prop_result in prop_results:
+                if isinstance(prop_result, AeraAuthError):
+                    raise prop_result
+            if all(isinstance(prop_result, Exception) for prop_result in prop_results):
+                raise prop_results[0]
+
         devices: dict[str, AeraDeviceState] = {}
         for dev, prop_result in zip(devices_raw, prop_results, strict=True):
             dsn = str(dev["dsn"])
-            if isinstance(prop_result, AeraAuthError):
-                raise prop_result
             if isinstance(prop_result, Exception):
                 _LOGGER.warning("Failed to fetch properties for %s: %s", dsn, prop_result)
                 properties: dict[str, Any] = {}

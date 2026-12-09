@@ -454,7 +454,7 @@ class TestAeraApiAndModels(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(parsed["manifest.json"]["domain"], "aera")
         self.assertEqual(parsed["manifest.json"]["requirements"], [])
-        self.assertEqual(parsed["manifest.json"]["version"], "0.2.1")
+        self.assertEqual(parsed["manifest.json"]["version"], "0.2.2")
         self.assertEqual(
             json.loads((PKG_DIR / "strings.json").read_text(encoding="utf-8")),
             json.loads((PKG_DIR / "translations" / "en.json").read_text(encoding="utf-8")),
@@ -567,6 +567,39 @@ class TestAeraApiAndModels(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(state1.devices["AC000W028882070"].name, "Aera 3.1 (2070)")
         await client.async_fetch_state()
         self.assertEqual(counts["data"], 1)
+
+    async def test_timeout_error_message_and_all_props_failed_raises(self) -> None:
+        def responder(method, url, **kwargs):
+            if url.endswith("/apiv1/devices.json"):
+                return _FakeResponse(
+                    200,
+                    [
+                        {
+                            "device": {
+                                "dsn": "AC000W028882070",
+                                "oem_model": "aera31",
+                                "connection_status": "Online",
+                            }
+                        }
+                    ],
+                )
+            if url.endswith("/api/v1/users/data/device_data_table.json"):
+                return _FakeResponse(404, {"error": "Not found"})
+            if url.endswith("/apiv1/dsns/AC000W028882070/properties.json"):
+                raise TimeoutError()
+            raise AssertionError(f"Unexpected call {method} {url}")
+
+        session = _FakeSession(responder)
+        client = api.AeraApiClient(
+            session,
+            access_token="valid",
+            expires_at=time.time() + 3600,
+            retry_delays=(0.0,),
+        )
+
+        with self.assertRaises(api.AeraConnectionError) as ctx:
+            await client.async_fetch_state()
+        self.assertIn("TimeoutError", str(ctx.exception))
 
     def test_brand_assets(self) -> None:
         brand_dir = PKG_DIR / "brand"
