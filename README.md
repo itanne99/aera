@@ -21,11 +21,13 @@ Home Assistant custom integration for **Prolitec Aera** smart fragrance diffuser
 
 ## Installation
 
-### HACS (Custom Repository)
+### HACS / Home Assistant Marketplace (Custom Repository)
 
-1. Open **HACS** -> **Integrations** -> three-dots menu -> **Custom repositories**.
-2. Add this repository URL with category **Integration**.
-3. Search for **Aera** and install it, then restart Home Assistant.
+[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=itanne99&repository=aera&category=integration)
+
+Or add manually:
+1. **HA 2026.11+ (Marketplace):** Go to **Settings** -> **Marketplace** -> **Add from link** and paste this repository URL.
+2. **HA 2026.10 and older (HACS):** Open **HACS** -> **Integrations** -> three-dots menu -> **Custom repositories**, add this repository URL with category **Integration**, install **Aera**, and restart Home Assistant.
 
 ### Manual
 
